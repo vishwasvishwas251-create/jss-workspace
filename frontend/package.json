@@ -1,0 +1,9 @@
+{
+  "name": "jss-workplace-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite --host 127.0.0.1", "build": "vite build", "preview": "vite preview --host 127.0.0.1" },
+  "dependencies": { "vite": "^8.3.0", "react": "^19.2.8", "react-dom": "^19.2.8", "socket.io-client": "^4.8.4" },
+  "devDependencies": {}
+}

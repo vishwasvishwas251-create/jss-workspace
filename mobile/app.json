@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "JSS Workplace",
+    "slug": "jss-workplace",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/jss-logo.png",
+    "splash": { "image": "./assets/jss-logo.png", "resizeMode": "contain", "backgroundColor": "#10263b" },
+    "android": { "package": "edu.jssstu.workplace", "adaptiveIcon": { "foregroundImage": "./assets/jss-logo.png", "backgroundColor": "#ffffff" } },
+    "runtimeVersion": { "policy": "appVersion" }
+  }
+}
