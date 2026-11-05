@@ -1,6 +1,7 @@
 const express = require("express");
 const mongoose = require("mongoose");
 const Task = require("../models/Task");
+const TaskActivity = require("../models/TaskActivity");
 const User = require("../models/User");
 const { authenticate, allow } = require("../middleware/auth");
 const router = express.Router();
@@ -23,6 +24,26 @@ const validAssignees = async (ids, role, department, creatorRole) => {
   return users.length === ids.length ? { users } : { error: `Choose approved ${role === "hod" ? "HODs" : `${role}s`} from this department.` };
 };
 const taskView = (query) => query.populate("assignees", "name email department").populate("createdBy", "name email");
+async function recordActivity(task, actor, action, fromStatus = "", toStatus = "") {
+  const audience = new Set([task.createdBy, ...(task.assignees || []), actor._id]
+    .filter(Boolean)
+    .map((person) => String(person?._id || person)));
+  try {
+    await TaskActivity.create({
+      taskId: String(task._id),
+      taskTitle: task.title,
+      department: task.department,
+      action,
+      fromStatus,
+      toStatus,
+      actor: actor._id,
+      actorName: actor.name,
+      audience: [...audience],
+    });
+  } catch (error) {
+    console.error("Task activity write failed:", error.message);
+  }
+}
 
 router.get("/members", allow("admin", "faculty", "hod"), async (req, res, next) => {
   try {
@@ -45,6 +66,23 @@ router.get("/", async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get("/history", async (req, res, next) => {
+  try {
+    const filter = {};
+    if (req.user.role === "admin") {
+      if (req.query.department) {
+        if (!["BCA", "BSc", "MCA"].includes(req.query.department)) return res.status(400).json({ message: "Choose BCA, BSc, or MCA." });
+        filter.department = req.query.department;
+      }
+    } else {
+      filter.department = req.user.department;
+      filter.audience = req.user._id;
+    }
+    const activities = await TaskActivity.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+    res.json({ activities });
+  } catch (error) { next(error); }
+});
+
 router.post("/", allow("admin", "faculty", "hod"), async (req, res, next) => {
   try {
     const { title, description = "", priority = "Medium", assignees = [], assigneeRole = "student", dueDate = null } = req.body;
@@ -56,6 +94,7 @@ router.post("/", allow("admin", "faculty", "hod"), async (req, res, next) => {
     const checked = await validAssignees(ids, assigneeRole, department, req.user.role);
     if (checked.error) return res.status(403).json({ message: checked.error });
     const task = await Task.create({ title: title.trim(), description, department, priority, assigneeRole, assignees: checked.users.map((u) => u._id), createdBy: req.user._id, dueDate: dueDate || null });
+    await recordActivity(task, req.user, "created");
     const populated = await taskView(Task.findById(task._id));
     emitTaskToAudience(req.app.get("io"), "task:created", populated);
     res.status(201).json({ task: populated });
@@ -71,8 +110,10 @@ router.patch("/:id/status", async (req, res, next) => {
       filter.department = req.user.department;
       filter.$or = req.user.role === "student" ? [{ assignees: req.user._id }] : [{ createdBy: req.user._id }, { assignees: req.user._id }];
     }
-    const task = await Task.findOneAndUpdate(filter, { status }, { new: true, runValidators: true });
-    if (!task) return res.status(404).json({ message: "Task not found or not assigned to you." });
+    const previousTask = await Task.findOne(filter);
+    if (!previousTask) return res.status(404).json({ message: "Task not found or not assigned to you." });
+    const task = await Task.findByIdAndUpdate(previousTask._id, { status }, { new: true, runValidators: true });
+    await recordActivity(task, req.user, "status_changed", previousTask.status, task.status);
     const populated = await taskView(Task.findById(task._id));
     emitTaskToAudience(req.app.get("io"), "task:updated", populated);
     res.json({ task: populated });
@@ -84,12 +125,11 @@ router.patch("/:id", allow("admin", "faculty", "hod"), async (req, res, next) =>
     const filter = { _id: req.params.id };
     if (req.user.role !== "admin") { filter.department = req.user.department; filter.createdBy = req.user._id; }
     const changes = {};
-    let previousAssigneeIds = [];
+    const previousTask = await Task.findOne(filter);
+    if (!previousTask) return res.status(404).json({ message: "Task not found." });
+    let previousAssigneeIds = previousTask.assignees.map((person) => String(person));
     for (const key of ["title", "description", "priority", "dueDate"]) if (req.body[key] !== undefined) changes[key] = req.body[key];
     if (req.body.assignees !== undefined || req.body.assigneeRole !== undefined) {
-      const previousTask = await Task.findOne(filter).select("department assigneeRole assignees");
-      if (!previousTask) return res.status(404).json({ message: "Task not found." });
-      previousAssigneeIds = previousTask.assignees.map((person) => String(person));
       const role = req.body.assigneeRole || previousTask.assigneeRole || "student";
       const ids = cleanIds(req.body.assignees);
       const checked = await validAssignees(ids, role, previousTask.department, req.user.role);
@@ -99,6 +139,7 @@ router.patch("/:id", allow("admin", "faculty", "hod"), async (req, res, next) =>
     }
     const task = await Task.findOneAndUpdate(filter, changes, { new: true, runValidators: true });
     if (!task) return res.status(404).json({ message: "Task not found." });
+    await recordActivity(task, req.user, "updated");
     const populated = await taskView(Task.findById(task._id));
     emitTaskToAudience(req.app.get("io"), "task:updated", populated, previousAssigneeIds.map((id) => `user:${id}`));
     res.json({ task: populated });
@@ -111,6 +152,7 @@ router.delete("/:id", allow("admin", "faculty", "hod"), async (req, res, next) =
     if (req.user.role !== "admin") { filter.department = req.user.department; filter.createdBy = req.user._id; }
     const task = await Task.findOneAndDelete(filter);
     if (!task) return res.status(404).json({ message: "Task not found." });
+    await recordActivity(task, req.user, "deleted");
     emitTaskToAudience(req.app.get("io"), "task:deleted", task);
     res.json({ ok: true });
   } catch (error) { next(error); }

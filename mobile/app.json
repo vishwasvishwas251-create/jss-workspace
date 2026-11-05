@@ -2,12 +2,14 @@
   "expo": {
     "name": "JSS Workplace",
     "slug": "jss-workplace",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "icon": "./assets/jss-logo.png",
     "splash": { "image": "./assets/jss-logo.png", "resizeMode": "contain", "backgroundColor": "#10263b" },
-    "android": { "package": "edu.jssstu.workplace", "adaptiveIcon": { "foregroundImage": "./assets/jss-logo.png", "backgroundColor": "#ffffff" } },
-    "runtimeVersion": { "policy": "appVersion" }
+    "android": { "package": "edu.jssstu.workplace", "versionCode": 2, "adaptiveIcon": { "foregroundImage": "./assets/jss-logo.png", "backgroundColor": "#ffffff" } },
+    "runtimeVersion": { "policy": "appVersion" },
+    "extra": { "eas": { "projectId": "fd43f464-4ce8-4381-b221-c02cc221add2" } },
+    "updates": { "url": "https://u.expo.dev/fd43f464-4ce8-4381-b221-c02cc221add2" }
   }
 }
