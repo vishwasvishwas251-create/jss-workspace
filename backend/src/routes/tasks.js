@@ -1,7 +1,9 @@
 const express = require("express");
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 const Task = require("../models/Task");
 const TaskActivity = require("../models/TaskActivity");
+const TaskComment = require("../models/TaskComment");
 const User = require("../models/User");
 const { authenticate, allow } = require("../middleware/auth");
 const router = express.Router();
@@ -9,13 +11,13 @@ router.use(authenticate);
 const statuses = ["To Do", "In Progress", "In Review", "Done"];
 const assignableRoles = { admin: ["faculty", "hod", "student"], hod: ["faculty", "student"], faculty: ["student"] };
 const cleanIds = (ids) => [...new Set((Array.isArray(ids) ? ids : []).map(String))];
-const emitTaskToAudience = (io, event, task, extraRooms = []) => {
+const emitTaskToAudience = (io, event, task, extraRooms = [], payloadOverride = null) => {
   const creatorId = String(task.createdBy?._id || task.createdBy || "");
-  const rooms = [...new Set([`admin:${task.department}`, creatorId && `user:${creatorId}`, ...(task.assignees || []).map((person) => `user:${String(person?._id || person)}`), ...extraRooms].filter(Boolean))];
+  const rooms = [...new Set([`admin:${task.department}`, `hod:${task.department}`, creatorId && `user:${creatorId}`, ...(task.assignees || []).map((person) => `user:${String(person?._id || person)}`), ...extraRooms].filter(Boolean))];
   if (!rooms.length) return;
   let target = io.to(rooms[0]);
   for (const room of rooms.slice(1)) target = target.to(room);
-  target.emit(event, event === "task:deleted" ? { id: String(task._id) } : { task });
+  target.emit(event, payloadOverride || (event === "task:deleted" ? { id: String(task._id) } : { task }));
 };
 const validAssignees = async (ids, role, department, creatorRole) => {
   if (!(assignableRoles[creatorRole] || []).includes(role)) return { error: "You cannot assign tasks to that account type." };
@@ -60,7 +62,9 @@ router.get("/", async (req, res, next) => {
     if (req.user.role !== "admin" && req.query.department && req.query.department !== req.user.department) return res.status(403).json({ message: "You can only view your department." });
     if (!(["BCA", "BSc", "MCA"].includes(department))) return res.status(400).json({ message: "Select a department." });
     const filter = { department };
-    if (req.user.role !== "admin") filter.$or = [{ createdBy: req.user._id }, { assignees: req.user._id }];
+    // HODs oversee the workflow inside their own department. Other users see
+    // only tasks they created or were assigned; department isolation remains.
+    if (!(["admin", "hod"].includes(req.user.role))) filter.$or = [{ createdBy: req.user._id }, { assignees: req.user._id }];
     const tasks = await taskView(Task.find(filter).sort({ updatedAt: -1 }));
     res.json({ tasks, department });
   } catch (error) { next(error); }
@@ -74,12 +78,88 @@ router.get("/history", async (req, res, next) => {
         if (!["BCA", "BSc", "MCA"].includes(req.query.department)) return res.status(400).json({ message: "Choose BCA, BSc, or MCA." });
         filter.department = req.query.department;
       }
+    } else if (req.user.role === "hod") {
+      filter.department = req.user.department;
     } else {
       filter.department = req.user.department;
       filter.audience = req.user._id;
     }
     const activities = await TaskActivity.find(filter).sort({ createdAt: -1 }).limit(100).lean();
     res.json({ activities });
+  } catch (error) { next(error); }
+});
+
+async function findVisibleTask(taskId, user) {
+  if (!mongoose.isValidObjectId(taskId)) return null;
+  const filter = { _id: taskId };
+  if (user.role === "hod") filter.department = user.department;
+  else if (user.role !== "admin") {
+    filter.department = user.department;
+    filter.$or = [{ createdBy: user._id }, { assignees: user._id }];
+  }
+  return Task.findOne(filter);
+}
+
+router.get("/:id", async (req, res, next) => {
+  try {
+    const task = await findVisibleTask(req.params.id, req.user);
+    if (!task) return res.status(404).json({ message: "Task not found or you do not have access." });
+    const populated = await taskView(Task.findById(task._id));
+    res.json({ task: populated, inviteCode: populated.inviteCode });
+  } catch (error) { next(error); }
+});
+
+router.get("/:id/comments", async (req, res, next) => {
+  try {
+    const task = await findVisibleTask(req.params.id, req.user);
+    if (!task) return res.status(404).json({ message: "Task not found or you do not have access." });
+    const comments = await TaskComment.find({ taskId: task._id }).sort({ createdAt: 1 }).lean();
+    res.json({ comments });
+  } catch (error) { next(error); }
+});
+
+router.post("/:id/comments", async (req, res, next) => {
+  try {
+    const task = await findVisibleTask(req.params.id, req.user);
+    if (!task) return res.status(404).json({ message: "Task not found or you do not have access." });
+    const body = String(req.body.body || "").trim();
+    if (!body) return res.status(400).json({ message: "Write a comment first." });
+    if (body.length > 2000) return res.status(400).json({ message: "Comments must be 2,000 characters or fewer." });
+    const comment = await TaskComment.create({ taskId: task._id, department: task.department, body, actor: req.user._id, actorName: req.user.name, actorRole: req.user.role });
+    await recordActivity(task, req.user, "commented");
+    emitTaskToAudience(req.app.get("io"), "task:comment", task, [], { taskId: String(task._id), comment: comment.toObject() });
+    res.status(201).json({ comment });
+  } catch (error) { next(error); }
+});
+
+router.post("/join", async (req, res, next) => {
+  try {
+    const inviteCode = String(req.body.inviteCode || "").trim().toUpperCase();
+    if (!inviteCode) return res.status(400).json({ message: "Enter a task invite code." });
+    const task = await Task.findOne({ inviteCode });
+    if (!task) return res.status(404).json({ message: "That invite code was not found." });
+    if (req.user.role === "admin" || req.user.department !== task.department || req.user.role !== task.assigneeRole) {
+      return res.status(403).json({ message: "This task invite is for approved users of the matching role and department." });
+    }
+    if (task.assignees.some((id) => String(id) === String(req.user._id))) return res.json({ task: await taskView(Task.findById(task._id)), alreadyJoined: true });
+    task.assignees.push(req.user._id);
+    await task.save();
+    await recordActivity(task, req.user, "joined");
+    const populated = await taskView(Task.findById(task._id));
+    emitTaskToAudience(req.app.get("io"), "task:updated", populated);
+    res.json({ task: populated });
+  } catch (error) { next(error); }
+});
+
+router.post("/:id/leave", async (req, res, next) => {
+  try {
+    if (req.user.role === "admin") return res.status(403).json({ message: "Administrators cannot leave participant tasks." });
+    const task = await Task.findOneAndUpdate({ _id: req.params.id, department: req.user.department, assignees: req.user._id }, { $pull: { assignees: req.user._id } }, { new: true });
+    if (!task) return res.status(404).json({ message: "You are not assigned to this task." });
+    await recordActivity(task, req.user, "left");
+    const populated = await taskView(Task.findById(task._id));
+    emitTaskToAudience(req.app.get("io"), "task:updated", populated, [`user:${req.user._id}`]);
+    res.json({ task: populated });
   } catch (error) { next(error); }
 });
 
@@ -93,25 +173,26 @@ router.post("/", allow("admin", "faculty", "hod"), async (req, res, next) => {
     const ids = cleanIds(assignees);
     const checked = await validAssignees(ids, assigneeRole, department, req.user.role);
     if (checked.error) return res.status(403).json({ message: checked.error });
-    const task = await Task.create({ title: title.trim(), description, department, priority, assigneeRole, assignees: checked.users.map((u) => u._id), createdBy: req.user._id, dueDate: dueDate || null });
+    const task = await Task.create({ title: title.trim(), description, department, priority, assigneeRole, assignees: checked.users.map((u) => u._id), inviteCode: crypto.randomBytes(8).toString("hex").toUpperCase(), createdBy: req.user._id, dueDate: dueDate || null });
     await recordActivity(task, req.user, "created");
     const populated = await taskView(Task.findById(task._id));
     emitTaskToAudience(req.app.get("io"), "task:created", populated);
-    res.status(201).json({ task: populated });
+    // Return inviteCode explicitly as well as within task to keep older mobile
+    // clients from displaying an undefined value after a successful create.
+    res.status(201).json({ task: populated, inviteCode: populated.inviteCode });
   } catch (error) { next(error); }
 });
 
 router.patch("/:id/status", async (req, res, next) => {
   try {
+    if (req.user.role === "admin") return res.status(403).json({ message: "Only people assigned to a task can change its status." });
     const { status } = req.body;
     if (!statuses.includes(status)) return res.status(400).json({ message: "Choose a valid board column." });
     const filter = { _id: req.params.id };
-    if (req.user.role !== "admin") {
-      filter.department = req.user.department;
-      filter.$or = req.user.role === "student" ? [{ assignees: req.user._id }] : [{ createdBy: req.user._id }, { assignees: req.user._id }];
-    }
+    filter.department = req.user.department;
+    filter.assignees = req.user._id;
     const previousTask = await Task.findOne(filter);
-    if (!previousTask) return res.status(404).json({ message: "Task not found or not assigned to you." });
+    if (!previousTask) return res.status(404).json({ message: "This task is not assigned to your account." });
     const task = await Task.findByIdAndUpdate(previousTask._id, { status }, { new: true, runValidators: true });
     await recordActivity(task, req.user, "status_changed", previousTask.status, task.status);
     const populated = await taskView(Task.findById(task._id));

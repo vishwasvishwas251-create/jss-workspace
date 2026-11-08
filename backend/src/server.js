@@ -68,6 +68,7 @@ io.on("connection", (socket) => {
     // Task data uses per-user rooms. Admins also receive department-wide task
     // updates; approved managers receive roster-change notices for their department.
     if (socket.user.role === "admin") socket.join(`admin:${department}`);
+    if (socket.user.role === "hod" && socket.user.department === department) socket.join(`hod:${department}`);
     if (["admin", "faculty", "hod"].includes(socket.user.role)) socket.join(`managers:${department}`);
     respond({ ok: true });
   });

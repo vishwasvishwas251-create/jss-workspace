@@ -4,7 +4,7 @@ const taskActivitySchema = new mongoose.Schema({
   taskId: { type: String, required: true, index: true },
   taskTitle: { type: String, required: true },
   department: { type: String, enum: ["BCA", "BSc", "MCA"], required: true, index: true },
-  action: { type: String, enum: ["created", "status_changed", "updated", "deleted"], required: true },
+  action: { type: String, enum: ["created", "joined", "left", "commented", "status_changed", "updated", "deleted"], required: true },
   fromStatus: { type: String, default: "" },
   toStatus: { type: String, default: "" },
   actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },

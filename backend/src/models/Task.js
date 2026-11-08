@@ -8,6 +8,7 @@ const taskSchema = new mongoose.Schema({
   priority: { type: String, enum: ["Low", "Medium", "High", "Urgent"], default: "Medium" },
   assigneeRole: { type: String, enum: ["student", "faculty", "hod"], default: "student" },
   assignees: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+  inviteCode: { type: String, unique: true, sparse: true, uppercase: true, trim: true },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   dueDate: { type: Date, default: null },
 }, { timestamps: true });
