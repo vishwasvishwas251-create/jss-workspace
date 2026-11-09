@@ -13,3 +13,5 @@
 .auth-admin-row button:hover{color:var(--orange-dark)}
 .auth-admin-row+.auth-toggle{margin:7px 0 12px}
 .assigned-label{font-size:10px;color:#748296;overflow-wrap:anywhere}
+
+.auth-link-button{border:0;background:transparent;color:var(--orange-dark);font-weight:700;font-size:12px;justify-self:start;padding:0}.auth-link-button:disabled{opacity:.6;cursor:wait}

@@ -9,7 +9,7 @@ const DEPARTMENTS = ["BCA", "BSc", "MCA"];
 const ASSIGNABLE_ROLES = { admin: ["faculty", "hod", "student"], hod: ["faculty", "student"], faculty: ["student"] };
 const ROLE_LABELS = { student: "Student", faculty: "Faculty", hod: "HOD" };
 const idOf = (value) => String(value?._id || value || "");
-const canSeeTask = (task, user, department) => task.department === department && (user?.role === "admin" || idOf(task.createdBy) === idOf(user?._id) || task.assignees?.some((person) => idOf(person) === idOf(user?._id)));
+const canSeeTask = (task, user, department) => task.department === department && (["admin", "hod"].includes(user?.role) || idOf(task.createdBy) === idOf(user?._id) || task.assignees?.some((person) => idOf(person) === idOf(user?._id)));
 
 async function request(path, token, options = {}) {
   const response = await fetch(`${API}${path}`, {
@@ -29,6 +29,9 @@ function AuthScreen({ onLogin }) {
   const [mode, setMode] = useState("login");
   const [adminMode, setAdminMode] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: "", role: "student", department: "BCA" });
+  const [resetCode, setResetCode] = useState("");
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetCodeSent, setResetCodeSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -37,7 +40,13 @@ function AuthScreen({ onLogin }) {
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError(""); setMessage("");
     try {
-      if (mode === "register") {
+      if (mode === "forgot" && !resetCodeSent) {
+        const data = await request("/auth/forgot-password", null, { method: "POST", body: JSON.stringify({ email: form.email }) });
+        setResetCodeSent(true); setMessage(data.message);
+      } else if (mode === "forgot") {
+        const data = await request("/auth/reset-password", null, { method: "POST", body: JSON.stringify({ email: form.email, code: resetCode, password: resetPassword }) });
+        setMessage(data.message); setForm((old) => ({ ...old, password: "" })); setResetCode(""); setResetPassword(""); setResetCodeSent(false); setMode("login");
+      } else if (mode === "register") {
         const data = await request("/auth/register", null, { method: "POST", body: JSON.stringify(form) });
         setMessage(data.message); setMode("login");
       } else {
@@ -49,6 +58,12 @@ function AuthScreen({ onLogin }) {
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
 
+  async function resendCode() {
+    setBusy(true); setError(""); setMessage("");
+    try { const data = await request("/auth/forgot-password", null, { method: "POST", body: JSON.stringify({ email: form.email }) }); setMessage(data.message); }
+    catch (err) { setError(err.message); } finally { setBusy(false); }
+  }
+
   return <main className="auth-shell">
     <div className="auth-side"><div className="auth-orb orb-one" /><div className="auth-orb orb-two" /><Brand />
       <div className="auth-promise"><span className="eyebrow">ACADEMIC WORK, IN SYNC</span><h1>One workplace.<br /><em>Every department.</em></h1><p>Plan tasks, coordinate teams and keep projects moving across JSS STU.</p>
@@ -56,20 +71,21 @@ function AuthScreen({ onLogin }) {
       </div><div className="auth-foot">JSS Science and Technology University · Mysuru</div>
     </div>
     <section className="auth-main"><div className="auth-card"><div className="mobile-brand"><Brand /></div>
-      <span className="eyebrow orange">{mode === "login" ? adminMode ? "ADMINISTRATOR" : "WELCOME BACK" : "GET STARTED"}</span>
-      <h2>{mode === "login" ? adminMode ? "Admin sign in" : "Sign in to your workspace" : "Request an account"}</h2>
-      <p className="muted">{mode === "login" ? adminMode ? "For the JSS Workplace administrator." : "Choose your account type and sign in." : "New accounts are reviewed by an administrator."}</p>
+      <span className="eyebrow orange">{mode === "login" ? adminMode ? "ADMINISTRATOR" : "WELCOME BACK" : mode === "register" ? "GET STARTED" : "ACCOUNT RECOVERY"}</span>
+      <h2>{mode === "login" ? adminMode ? "Admin sign in" : "Sign in to your workspace" : mode === "register" ? "Request an account" : "Reset your password"}</h2>
+      <p className="muted">{mode === "login" ? adminMode ? "For the JSS Workplace administrator." : "Choose your account type and sign in." : mode === "register" ? "New accounts are reviewed by an administrator." : "We’ll email a one-time code to your account address."}</p>
       {message && <div className="notice success">{message}</div>}{error && <div className="notice error">{error}</div>}
       <form onSubmit={submit} className="form-stack">
         {mode === "login" && !adminMode && <div className="auth-role-picker" role="group" aria-label="Choose account type">{[["student", "Student"], ["faculty", "Faculty"], ["hod", "HOD"]].map(([value, label]) => <button type="button" key={value} className={form.role === value ? "selected" : ""} aria-pressed={form.role === value} onClick={() => setForm((old) => ({ ...old, role: value }))}>{label}</button>)}</div>}
         {mode === "register" && <label>Full name<input required value={form.name} onChange={change("name")} placeholder="Your name" autoComplete="name" /></label>}
         <label>University email<input required type="email" value={form.email} onChange={change("email")} placeholder="name@jssstu.ac.in" autoComplete="username" /></label>
-        <label>Password<input required type="password" minLength={10} value={form.password} onChange={change("password")} placeholder={mode === "register" ? "At least 10 characters" : "Your password"} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+        {mode !== "forgot" && <label>Password<input required type="password" minLength={mode === "register" ? 10 : undefined} value={form.password} onChange={change("password")} placeholder={mode === "register" ? "At least 10 characters" : "Your password"} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>}
+        {mode === "forgot" && resetCodeSent && <><label>8-digit code from your email<input required inputMode="numeric" pattern="[0-9]{8}" maxLength={8} value={resetCode} onChange={(event) => setResetCode(event.target.value.replace(/\D/g, "").slice(0, 8))} autoComplete="one-time-code" /></label><label>New password<input required type="password" minLength={10} value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} autoComplete="new-password" placeholder="At least 10 characters" /></label><button type="button" className="auth-link-button" disabled={busy} onClick={resendCode}>Send a new code</button></>}
         {mode === "register" && <div className="form-row"><label>Department<select value={form.department} onChange={change("department")}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</select></label><label>Role<select value={form.role} onChange={change("role")}><option value="student">Student</option><option value="faculty">Faculty</option><option value="hod">HOD</option></select></label></div>}
-        <button className="button button-primary button-wide" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? adminMode ? "Admin sign in" : "Sign in" : "Request account"}<span>→</span></button>
+        <button className="button button-primary button-wide" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? adminMode ? "Admin sign in" : "Sign in" : mode === "register" ? "Request account" : resetCodeSent ? "Update password" : "Email me a reset code"}<span>→</span></button>
       </form>
-      {mode === "login" && <div className="auth-admin-row"><button type="button" onClick={() => { setAdminMode((old) => !old); setError(""); setMessage(""); }}>{adminMode ? "← Regular sign in" : "Admin sign in"}</button></div>}
-      <p className="auth-toggle">{mode === "login" ? "New to JSS Workplace?" : "Already have an account?"}<button onClick={() => { setMode(mode === "login" ? "register" : "login"); setAdminMode(false); setError(""); setMessage(""); }}>{mode === "login" ? "Request access" : "Sign in"}</button></p>
+      {mode === "login" && <div className="auth-admin-row"><button type="button" onClick={() => { setMode("forgot"); setResetCodeSent(false); setError(""); setMessage(""); setAdminMode(false); }}>Forgot password?</button><button type="button" onClick={() => { setAdminMode((old) => !old); setError(""); setMessage(""); }}>{adminMode ? "← Regular sign in" : "Admin sign in"}</button></div>}
+      <p className="auth-toggle">{mode === "login" ? "New to JSS Workplace?" : "Already have an account?"}<button type="button" onClick={() => { setMode(mode === "register" ? "login" : "login"); setAdminMode(false); setResetCodeSent(false); setResetCode(""); setResetPassword(""); setError(""); setMessage(""); }}>{mode === "login" ? "Request access" : "Sign in"}</button></p>
       <p className="auth-security">Student, Faculty, and HOD accounts require administrator approval.</p>
     </div></section>
   </main>;

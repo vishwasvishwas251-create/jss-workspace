@@ -5,7 +5,7 @@ $web = Join-Path $root "frontend"
 $envFile = Join-Path $api ".env"
 
 if (-not (Test-Path $envFile)) {
-  Write-Host "First copy backend\.env.example to backend\.env and add your NEW private Atlas and JWT values." -ForegroundColor Yellow
+  Write-Host "First run Setup-JSS-Workplace.bat. It will create the private settings file for you." -ForegroundColor Yellow
   Read-Host "Press Enter to close"
   exit 1
 }

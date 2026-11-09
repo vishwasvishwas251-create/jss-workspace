@@ -44,7 +44,7 @@ npm install --prefix $backend
 npm install --prefix (Join-Path $root "frontend")
 Write-Host "Creating the administrator account..." -ForegroundColor Cyan
 npm run seed:admin --prefix $backend
-Write-Host "Setup finished. Double-click Run-JSS-Workplace.ps1 to start." -ForegroundColor Green
+Write-Host "Setup finished. Double-click Start-JSS-Workplace.bat to open the app." -ForegroundColor Green
 Read-Host "Press Enter to close"
 } catch {
   Write-Host "`nSetup stopped: $($_.Exception.Message)" -ForegroundColor Red

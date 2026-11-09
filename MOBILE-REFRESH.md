@@ -1,26 +1,30 @@
 # JSS Workplace mobile refresh
 
-This update adds a role-aware navigation drawer, a refreshed orange/navy interface, an account approval log for Admin, task activity history for each account, Faculty/HOD reports, and a saved Light/Dark appearance setting.
+This release adds role-based dashboards, a Kanban task board and task discussions in the Expo app, with an orange, navy and white design. Sign-in, task activity and discussion errors are shown inline with retry guidance instead of repeatedly opening system dialogs.
 
-## What is included
+## Role dashboards
 
-- Students see tasks assigned to them, can move those tasks through the four workflow columns, and can view their activity history.
-- Faculty and HOD see department tasks they created or were assigned, can create/assign tasks according to their role, and can view workflow reports and activity history.
-- Admin can switch departments, review account requests, inspect approval decisions, and view department tasks and reports.
-- The phone continues to use the hosted JSS Workplace API configured in the EAS `preview` environment. Android and web therefore continue to use the same API and database.
+- HODs see department-wide workflow, faculty task progress, department counts and recent task activity. The API limits this visibility to the HOD department.
+- Faculty see their own workload and progress for students on tasks they created.
+- Students see their assigned task totals and recent task activity.
+- All roles use the same role-filtered backend; the app has no timetable, attendance or coursework assignment modules.
 
-## Publish the updated Android app
+## Task features
 
-1. Open the **JSS-Workplace-Fresh-Source** folder in VS Code (the hyphenated folder used for the current project).
-2. Replace its source with the files from this updated folder, keeping your local `backend/.env` private and out of GitHub. Do not copy `.env` into any ZIP or repository.
-3. In the VS Code terminal, open the `mobile` folder and run `npm install` once.
-4. Start a new APK build with `npx eas-cli@latest build --platform android --profile preview` and accept the prompts. EAS uploads and builds it in the cloud; completion time depends on EAS queue/build capacity.
-5. Install the newly generated APK on the phone. You can use EAS Update later for JavaScript and asset changes that match the installed native runtime. Native dependency/configuration changes require another APK.
+- Create is opened from the **+ Create** button in bottom navigation or the **+ Create a task** board button. It is a separate screen, not an always-open form.
+- Tasks support an optional due date entered as `YYYY-MM-DD`, priority, role and approved assignee selection.
+- Task cards open a detail screen with assignees, due date, invite-code access for Admin and task comments shared only with users who can access the task.
+- Task creation and task details read the invite code from the API response; if the server version does not provide it, the app explains that the backend needs updating instead of showing `undefined`.
+- Cards show colored priority labels (Urgent red, High orange, Medium amber, Low green) and colored workflow badges for To Do, In Progress, In Review and Done.
+- Assigned users can move their own task and leave it. Admin can see task details and open **View invite code** to show a shareable code. Approved users in the matching department and role can join using that code.
+- Buttons animate with a spring press response and Android ripple. The drawer, screens, task controls, settings and approvals are interactive.
+- Task activity, admin approval history, staff reports, dark/light setting and live task synchronization are included.
 
-## Deploy the history API
+## Build a new APK
 
-The mobile history screens call new endpoints in the backend. Push the updated `backend` source to the connected GitHub repository and let Render deploy it before relying on approval/task history. The existing `MONGO_URI` and `JWT_SECRET` must be entered only in Render's private Environment settings, not in code or GitHub. Do not reuse the database password or application password that appeared in screenshots; rotate exposed credentials.
+1. Open this project’s `mobile` folder in VS Code terminal. Run `npm install` only if needed.
+2. Run `npx eas-cli@latest build --platform android --profile preview` and wait for the cloud build to finish. If EAS asks to initialize Git, answer **yes**; when it shows `Commit message: Initial commit`, press **Enter**. Sign in to the Expo account that owns the linked EAS project if prompted.
+3. Open the build link EAS prints, download the APK, and install it on the phone. This release is version 1.3.1 / Android version code 5.
+4. Publish backend source changes to the GitHub repository connected to Render and wait for its deployment before trying the new APIs. Do not commit `.env` or put secrets in the ZIP.
 
-## Important
-
-No new APK or cloud deployment is included in this source package. The source must be pushed to the repository and built/deployed through the user's own GitHub, Render, and Expo accounts. Reports summarize the tasks the signed-in user is authorized to see; they do not expose other departments' tasks.
+EAS Build is a cloud operation and needs working internet/DNS and Expo access. The source package does not contain a newly built APK. OTA updates apply only to JavaScript/assets that match the installed app’s runtime; native changes need a new APK.

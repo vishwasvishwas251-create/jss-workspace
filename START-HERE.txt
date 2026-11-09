@@ -1,0 +1,20 @@
+JSS WORKPLACE — START HERE
+
+This is the latest complete source package. Use this folder; the older copies named Complete-Clean, Profile-Card, and Password-Reset are earlier snapshots.
+
+TO RUN IT ON THIS COMPUTER
+1. Unzip this folder.
+2. Double-click Setup-JSS-Workplace.bat one time. Enter your NEW MongoDB Atlas database password, admin email, and a NEW admin password when asked. Passwords are hidden as you type. Do not paste passwords into chat.
+3. When setup finishes, double-click Start-JSS-Workplace.bat.
+4. Keep the two server windows open. Use the browser page that opens.
+
+You do not need to create backend\.env manually or edit .env.example. Setup creates the private backend\.env file for you. Do not upload or share backend\.env.
+
+TO UPDATE THE LIVE PHONE APP
+This package still needs to be copied/pushed to your GitHub repository and deployed by Render before the live app receives the new backend and screen changes. The Render deployment must use this package's root folder and render.yaml.
+
+REAL PASSWORD RESET EMAIL
+The reset screen is included, but sending email requires a Resend API key and sender address on a domain you verified with Resend. Add those privately to Render as RESEND_API_KEY and MAIL_FROM. Never put the API key in GitHub, a screenshot, or chat. Without this setup, normal sign-in and tasks still work; email reset will show that it is not configured.
+
+ANDROID APK
+The mobile project is in mobile. Making a new APK requires your Expo account and internet access to Expo's build service. Follow APK-THROUGH-EXPO.md after the latest source has been copied into your GitHub/local project. JavaScript-only updates can use Expo Updates after an APK with matching native settings is installed; native changes need a new APK.
