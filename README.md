@@ -9,7 +9,7 @@ Fresh source for a department-scoped JSS Workplace app: React web client, shared
 1. Unzip this folder somewhere easy to find, such as your Desktop.
 2. Install Node.js 22 or newer if it is not already installed.
 3. In MongoDB Atlas, change the database user's password or create a new database user. The old connection details were exposed and must not be reused. Make a new administrator password too.
-4. Double-click **`Setup-JSS-Workplace.bat`** once. It asks for the new Atlas password, administrator email, and a new administrator password. The Atlas and admin passwords stay hidden while typed. It creates the private `backend\.env`, installs packages, and provisions the admin account. Keep the generated `backend\.env` private.
+4. Double-click **`Setup-JSS-Workplace.bat`** once. It asks for your Atlas database username and new password, administrator email, and a new administrator password. Passwords stay hidden while typed. It creates the private `backend\.env`, installs packages, and provisions the admin account. Keep the generated `backend\.env` private.
 5. When setup says it is finished, close the setup window and double-click **`Start-JSS-Workplace.bat`**. Leave the two server windows open while using the app. The browser opens at `http://127.0.0.1:5175`.
 
 You do **not** need to copy `.env.example` or make an `.env` file yourself. The example file is a template; setup creates the private file automatically. To stop the local app, close both server windows. The API health check is `http://localhost:5050/health`.

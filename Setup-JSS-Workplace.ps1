@@ -5,14 +5,17 @@ $envPath = Join-Path $backend ".env"
 
 try {
 Write-Host "JSS Workplace first-time setup" -ForegroundColor Cyan
-Write-Host "Enter the NEW password you just set for your Atlas database user. It will stay hidden while you type."
+Write-Host "Enter the username and NEW password for your Atlas database user. The password stays hidden while you type."
+$dbUser = (Read-Host "MongoDB Atlas database username").Trim()
+if ([string]::IsNullOrWhiteSpace($dbUser)) { throw "The database username cannot be blank." }
 $dbSecret = Read-Host "New Atlas database password" -AsSecureString
 $dbPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($dbSecret)
 try { $dbPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($dbPtr) }
 finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($dbPtr) }
 if ([string]::IsNullOrWhiteSpace($dbPassword)) { throw "The database password cannot be blank." }
 $encodedPassword = [Uri]::EscapeDataString($dbPassword)
-$mongoUri = "mongodb+srv://campusadmin:$encodedPassword@campusone.qn37wtn.mongodb.net/campusone?retryWrites=true&w=majority&appName=CAMPUSONE"
+$encodedUser = [Uri]::EscapeDataString($dbUser)
+$mongoUri = "mongodb+srv://$($encodedUser):$($encodedPassword)@campusone.qn37wtn.mongodb.net/campusone?retryWrites=true&w=majority&appName=CAMPUSONE"
 $adminEmail = (Read-Host "Administrator email").Trim().ToLowerInvariant()
 if ($adminEmail -notmatch '^[^\s@]+@[^\s@]+\.[^\s@]+$') { throw "Enter a valid email address." }
 $adminSecret = Read-Host "Create a NEW administrator password (at least 16 characters)" -AsSecureString

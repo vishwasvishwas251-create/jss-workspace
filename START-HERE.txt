@@ -4,7 +4,7 @@ This is the latest complete source package. Use this folder; the older copies na
 
 TO RUN IT ON THIS COMPUTER
 1. Unzip this folder.
-2. Double-click Setup-JSS-Workplace.bat one time. Enter your NEW MongoDB Atlas database password, admin email, and a NEW admin password when asked. Passwords are hidden as you type. Do not paste passwords into chat.
+2. Double-click Setup-JSS-Workplace.bat one time. Enter your MongoDB Atlas database username and NEW database password, admin email, and a NEW admin password when asked. Passwords are hidden as you type. Do not paste passwords into chat.
 3. When setup finishes, double-click Start-JSS-Workplace.bat.
 4. Keep the two server windows open. Use the browser page that opens.
 
