@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { io } from "socket.io-client";
 import logo from "./jss-logo.png";
+import BrandedLoader from "./BrandedLoader.jsx";
 
 const API = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? "http://127.0.0.1:5050/api" : "/api");
 const SOCKET = import.meta.env.VITE_SOCKET_URL || (API.startsWith("http") ? API.replace(/\/api\/?$/, "") : window.location.origin);
@@ -85,7 +86,7 @@ function AuthScreen({ onLogin }) {
         <button className="button button-primary button-wide" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? adminMode ? "Admin sign in" : "Sign in" : mode === "register" ? "Request account" : resetCodeSent ? "Update password" : "Email me a reset code"}<span>→</span></button>
       </form>
       {mode === "login" && <div className="auth-admin-row"><button type="button" onClick={() => { setMode("forgot"); setResetCodeSent(false); setError(""); setMessage(""); setAdminMode(false); }}>Forgot password?</button><button type="button" onClick={() => { setAdminMode((old) => !old); setError(""); setMessage(""); }}>{adminMode ? "← Regular sign in" : "Admin sign in"}</button></div>}
-      <p className="auth-toggle">{mode === "login" ? "New to JSS Workplace?" : "Already have an account?"}<button type="button" onClick={() => { setMode(mode === "register" ? "login" : "login"); setAdminMode(false); setResetCodeSent(false); setResetCode(""); setResetPassword(""); setError(""); setMessage(""); }}>{mode === "login" ? "Request access" : "Sign in"}</button></p>
+      <p className="auth-toggle">{mode === "login" ? "New to JSS Workplace?" : "Already have an account?"}<button type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setAdminMode(false); setResetCodeSent(false); setResetCode(""); setResetPassword(""); setError(""); setMessage(""); }}>{mode === "login" ? "Request access" : "Sign in"}</button></p>
       <p className="auth-security">Student, Faculty, and HOD accounts require administrator approval.</p>
     </div></section>
   </main>;
@@ -187,7 +188,7 @@ function App() {
   }
 
   if (!token || !user) return <AuthScreen onLogin={signedIn} />;
-  if (!ready) return <div className="loading-screen"><span className="spinner" /><p>Loading your department…</p></div>;
+  if (!ready) return <BrandedLoader label="Loading your department…" />;
   const canManage = ["admin", "faculty", "hod"].includes(user.role);
   const assignableRoles = ASSIGNABLE_ROLES[user.role] || [];
   const eligibleMembers = members.filter((member) => member.role === taskForm.assigneeRole);
