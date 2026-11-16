@@ -2,7 +2,6 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
-const nodemailer = require("nodemailer");
 const User = require("../models/User");
 const { authenticate } = require("../middleware/auth");
 const router = express.Router();
@@ -10,8 +9,8 @@ const departments = ["BCA", "BSc", "MCA"];
 const publicUser = (user) => ({ id: user._id, name: user.name, email: user.email, role: user.role, department: user.department, phone: user.phone || "", bio: user.bio || "" });
 const resetHash = (email, code) => crypto.createHmac("sha256", process.env.JWT_SECRET).update(`${email}:${code}`).digest("hex");
 
-function smtpConfigured() {
-  return Boolean(process.env.SMTP_USER && process.env.SMTP_APP_PASSWORD);
+function resetEmailConfigured() {
+  return Boolean(process.env.BREVO_API_KEY && process.env.MAIL_FROM);
 }
 
 async function sendResetEmail(email, code) {
@@ -19,39 +18,27 @@ async function sendResetEmail(email, code) {
   const text = `Your JSS Workplace password reset code is ${code}. It expires in 10 minutes. If you did not request it, ignore this email.`;
   const html = `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#172c43"><h2>JSS Workplace password reset</h2><p>Enter this one-time code in the app to choose a new password:</p><p style="font-size:32px;font-weight:bold;letter-spacing:7px;color:#f47721">${code}</p><p>This code expires in 10 minutes. If you did not request it, you can ignore this message.</p></div>`;
 
-  if (smtpConfigured()) {
-    const port = Number(process.env.SMTP_PORT || 465);
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST || "smtp.gmail.com",
-      port,
-      secure: port === 465,
-      auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_APP_PASSWORD },
-    });
-    await transporter.sendMail({
-      from: process.env.MAIL_FROM || process.env.SMTP_USER,
-      to: email,
-      subject,
-      text,
-      html,
-    });
-    return;
-  }
-
-  if (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM) {
-    throw new Error("No password-reset email provider is configured");
-  }
-  const response = await fetch("https://api.resend.com/emails", {
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: process.env.MAIL_FROM, to: [email], subject, text, html }),
+    headers: { "api-key": process.env.BREVO_API_KEY, "Content-Type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      sender: { name: "JSS Workplace", email: process.env.MAIL_FROM },
+      to: [{ email }],
+      subject,
+      textContent: text,
+      htmlContent: html,
+    }),
   });
-  if (!response.ok) throw new Error(`Resend returned HTTP ${response.status}`);
+  if (!response.ok) {
+    const details = (await response.text()).slice(0, 300);
+    throw new Error(`Brevo returned HTTP ${response.status}${details ? `: ${details}` : ""}`);
+  }
 }
 
 router.post("/forgot-password", async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ message: "Enter a valid account email." });
-  if (!smtpConfigured() && (!process.env.RESEND_API_KEY || !process.env.MAIL_FROM)) return res.status(503).json({ message: "Password reset email is not configured. Contact the administrator." });
+  if (!resetEmailConfigured()) return res.status(503).json({ message: "Password reset email is not configured. Contact the administrator." });
   const generic = { message: "If an account exists for that email, a reset code has been sent. Check your inbox and spam folder." };
   try {
     const user = await User.findOne({ email }).select("+passwordResetRequestedAt +passwordResetCodeHash +passwordResetExpiresAt +passwordResetAttempts");
