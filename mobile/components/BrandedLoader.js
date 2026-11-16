@@ -6,6 +6,7 @@ const COLORS = ["#f47721", "#135a75", "#f47721", "#135a75", "#f47721", "#135a75"
 /** Reusable mobile loader. Only the decorative ring rotates; the logo stays still. */
 export default function BrandedLoader({ label = "Loading…", compact = false, size }) {
   const ringSize = size || (compact ? 48 : 128);
+  const badgeSize = ringSize * 0.34;
   const rotation = useRef(new Animated.Value(0)).current;
   const [reduceMotion, setReduceMotion] = useState(false);
 
@@ -56,8 +57,8 @@ export default function BrandedLoader({ label = "Loading…", compact = false, s
       accessibilityLabel={label || "Loading"}
       style={[styles.wrap, compact ? styles.compactWrap : styles.fullWrap]}
     >
-      <View style={{ width: ringSize, height: ringSize, alignItems: "center", justifyContent: "center" }}>
-        <Animated.View style={[StyleSheet.absoluteFillObject, { transform: [{ rotate: spin }] }]}>
+      <View style={{ width: ringSize, height: ringSize, alignItems: "center", justifyContent: "center", position: "relative" }}>
+        <Animated.View style={{ position: "absolute", left: 0, top: 0, width: ringSize, height: ringSize, transform: [{ rotate: spin }] }}>
           {segments.map((segment, index) => (
             <View
               key={index}
@@ -74,7 +75,7 @@ export default function BrandedLoader({ label = "Loading…", compact = false, s
             />
           ))}
         </Animated.View>
-        <View style={[styles.logoBadge, { width: ringSize * 0.56, height: ringSize * 0.56, borderRadius: ringSize * 0.28 }]}>
+        <View style={[styles.logoBadge, { position: "absolute", left: (ringSize - badgeSize) / 2, top: (ringSize - badgeSize) / 2, width: badgeSize, height: badgeSize, borderRadius: badgeSize / 2 }]}>
           <Image source={require("../assets/jss-emblem.png")} style={styles.logo} resizeMode="contain" />
         </View>
       </View>
