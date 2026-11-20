@@ -5,6 +5,7 @@ const Task = require("../models/Task");
 const TaskActivity = require("../models/TaskActivity");
 const TaskComment = require("../models/TaskComment");
 const User = require("../models/User");
+const Notification = require("../models/Notification");
 const { authenticate, allow } = require("../middleware/auth");
 const router = express.Router();
 router.use(authenticate);
@@ -45,6 +46,17 @@ async function recordActivity(task, actor, action, fromStatus = "", toStatus = "
   } catch (error) {
     console.error("Task activity write failed:", error.message);
   }
+}
+
+async function notifyAssignees(io, task, actor, recipientIds, kind = "task_assigned") {
+  const ids = [...new Set(recipientIds.map(String).filter((id) => id && id !== String(actor._id)))];
+  if (!ids.length) return;
+  const message = kind === "task_updated" ? `${actor.name} added you to an updated task.` : `${actor.name} assigned you a task.`;
+  const rows = ids.map((recipient) => ({ recipient, taskId: task._id, kind, title: task.title, message }));
+  try {
+    const notifications = await Notification.insertMany(rows);
+    if (io) notifications.forEach((notification) => io.to(`user:${notification.recipient}`).emit("notification:new", { notification }));
+  } catch (error) { console.error("Task notification write failed:", error.message); }
 }
 
 router.get("/members", allow("admin", "faculty", "hod"), async (req, res, next) => {
@@ -175,6 +187,7 @@ router.post("/", allow("admin", "faculty", "hod"), async (req, res, next) => {
     if (checked.error) return res.status(403).json({ message: checked.error });
     const task = await Task.create({ title: title.trim(), description, department, priority, assigneeRole, assignees: checked.users.map((u) => u._id), inviteCode: crypto.randomBytes(8).toString("hex").toUpperCase(), createdBy: req.user._id, dueDate: dueDate || null });
     await recordActivity(task, req.user, "created");
+    await notifyAssignees(req.app.get("io"), task, req.user, checked.users.map((u) => u._id));
     const populated = await taskView(Task.findById(task._id));
     emitTaskToAudience(req.app.get("io"), "task:created", populated);
     // Return inviteCode explicitly as well as within task to keep older mobile
@@ -220,6 +233,8 @@ router.patch("/:id", allow("admin", "faculty", "hod"), async (req, res, next) =>
     }
     const task = await Task.findOneAndUpdate(filter, changes, { new: true, runValidators: true });
     if (!task) return res.status(404).json({ message: "Task not found." });
+    const newlyAssigned = (task.assignees || []).map(String).filter((id) => !previousAssigneeIds.includes(id));
+    if (newlyAssigned.length) await notifyAssignees(req.app.get("io"), task, req.user, newlyAssigned, "task_updated");
     await recordActivity(task, req.user, "updated");
     const populated = await taskView(Task.findById(task._id));
     emitTaskToAudience(req.app.get("io"), "task:updated", populated, previousAssigneeIds.map((id) => `user:${id}`));
