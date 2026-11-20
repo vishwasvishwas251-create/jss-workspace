@@ -28,6 +28,7 @@ router.patch("/users/:id/approval", async (req, res, next) => {
   try {
     const { status } = req.body;
     if (!["approved", "rejected"].includes(status)) return res.status(400).json({ message: "Choose approved or rejected." });
+    const reason = String(req.body.reason || "").trim().slice(0, 500);
     const user = await User.findByIdAndUpdate(req.params.id, { status }, { new: true, runValidators: true })
       .select("name email role department status");
     if (!user) return res.status(404).json({ message: "User not found." });
@@ -38,6 +39,7 @@ router.patch("/users/:id/approval", async (req, res, next) => {
       role: user.role,
       department: user.department,
       decision: status,
+      reason,
       reviewedBy: req.user._id,
       reviewerName: req.user.name,
     });

@@ -33,6 +33,7 @@ app.get("/health", (_req, res) => res.json({ ok: true, app: "JSS Workplace API",
 app.use("/api/auth", require("./routes/auth"));
 app.use("/api/admin", require("./routes/admin"));
 app.use("/api/tasks", require("./routes/tasks"));
+app.use("/api/assistant", require("./routes/assistant"));
 if (process.env.NODE_ENV === "production") {
   const webBuild = path.resolve(__dirname, "../../frontend/dist");
   app.use(express.static(webBuild, { maxAge: "1h", index: "index.html" }));

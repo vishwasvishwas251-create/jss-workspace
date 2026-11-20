@@ -7,6 +7,7 @@ const approvalHistorySchema = new mongoose.Schema({
   role: { type: String, enum: ["student", "faculty", "hod"], required: true },
   department: { type: String, enum: ["BCA", "BSc", "MCA"], required: true, index: true },
   decision: { type: String, enum: ["approved", "rejected"], required: true },
+  reason: { type: String, trim: true, maxlength: 500, default: "" },
   reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
   reviewerName: { type: String, required: true },
 }, { timestamps: true });

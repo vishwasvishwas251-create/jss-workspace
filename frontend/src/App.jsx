@@ -110,7 +110,12 @@ function App() {
   const [tasks, setTasks] = useState([]);
   const [members, setMembers] = useState([]);
   const [pending, setPending] = useState([]);
+  const [approvalHistory, setApprovalHistory] = useState([]);
+  const [approvalTab, setApprovalTab] = useState("pending");
   const [page, setPage] = useState("board");
+  const [assistantMessages, setAssistantMessages] = useState([{ from: "assistant", text: "Hi! I can summarize your JSS Workplace tasks, find deadlines, and draft a grievance. I only use task information currently available in this app." }]);
+  const [assistantQuestion, setAssistantQuestion] = useState("");
+  const [assistantBusy, setAssistantBusy] = useState(false);
   const [modal, setModal] = useState(null);
   const [taskForm, setTaskForm] = useState({ title: "", description: "", priority: "Medium", assigneeRole: "student", assignees: [], dueDate: "" });
   const [busyTask, setBusyTask] = useState("");
@@ -133,6 +138,8 @@ function App() {
       if (user.role === "admin") {
         const approvals = await request("/admin/pending", token);
         setPending(approvals.users);
+        const history = await request(`/admin/approval-history${query}`, token);
+        setApprovalHistory(history.entries || []);
       }
     } catch (err) { setError(err.message); if (/session|sign in/i.test(err.message)) logout(); }
     finally { setReady(true); }
@@ -183,8 +190,22 @@ function App() {
     catch (err) { setError(err.message); }
   }
   async function approve(userId, status) {
-    try { await request(`/admin/users/${userId}/approval`, token, { method: "PATCH", body: JSON.stringify({ status }) }); setPending((old) => old.filter((u) => u._id !== userId)); toast(status === "approved" ? "Account approved" : "Registration rejected"); }
+    const reason = status === "rejected" ? (window.prompt("Optional: add a reason for the rejection (visible in approval history).", "") || "").trim().slice(0, 500) : "";
+    try { await request(`/admin/users/${userId}/approval`, token, { method: "PATCH", body: JSON.stringify({ status, reason }) }); setPending((old) => old.filter((u) => u._id !== userId)); const history = await request(`/admin/approval-history?department=${encodeURIComponent(department)}`, token); setApprovalHistory(history.entries || []); toast(status === "approved" ? "Account approved" : "Registration decision saved to history"); }
     catch (err) { setError(err.message); }
+  }
+
+  async function askAssistant(question = assistantQuestion) {
+    const text = question.trim();
+    if (!text || assistantBusy) return;
+    setAssistantQuestion("");
+    setAssistantMessages((old) => [...old, { from: "you", text }]);
+    setAssistantBusy(true);
+    try {
+      const data = await request("/assistant/chat", token, { method: "POST", body: JSON.stringify({ question: text, department }) });
+      setAssistantMessages((old) => [...old, { from: "assistant", text: data.answer, source: data.source }]);
+    } catch (err) { setAssistantMessages((old) => [...old, { from: "assistant", text: err.message }]); }
+    finally { setAssistantBusy(false); }
   }
 
   if (!token || !user) return <AuthScreen onLogin={signedIn} />;
@@ -198,12 +219,14 @@ function App() {
       {user.role === "admin" && <label className="side-select">Department<select value={department} onChange={(e) => setDepartment(e.target.value)}>{DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}</select></label>}
       <button className={`nav-item ${page === "board" ? "active" : ""}`} onClick={() => setPage("board")}><span>▦</span>Kanban board</button>
       {user.role === "admin" && <button className={`nav-item ${page === "approvals" ? "active" : ""}`} onClick={() => setPage("approvals")}><span>✓</span>Approvals <b className="nav-count">{pending.length}</b></button>}
+      <button className={`nav-item ${page === "assistant" ? "active" : ""}`} onClick={() => setPage("assistant")}><span>✦</span>JSS Assistant</button>
       <div className="sidebar-bottom"><div className="user-chip"><span className="avatar avatar-user">{user.name?.split(/\s+/).map((x) => x[0]).join("").slice(0, 2).toUpperCase()}</span><span><b>{user.name}</b><small>{user.role} · {user.department}</small></span><button title="Sign out" onClick={logout}>↗</button></div></div>
     </aside>
-    <main className="main-area"><header className="topbar"><div><span className="crumb">JSS Workplace <i>/</i> {page === "approvals" ? "Approvals" : department}</span><h1>{page === "approvals" ? "Account approvals" : `${department} task board`}</h1></div><div className="top-actions"><span className="live-pill"><i /> Live sync</span>{canManage && page === "board" && <button className="button button-primary" onClick={() => openTask()}>＋ Create task</button>}</div></header>
+    <main className="main-area"><header className="topbar"><div><span className="crumb">JSS Workplace <i>/</i> {page === "approvals" ? "Approvals" : page === "assistant" ? "Assistant" : department}</span><h1>{page === "approvals" ? "Account approvals" : page === "assistant" ? "JSS Smart Assistant" : `${department} task board`}</h1></div><div className="top-actions"><span className="live-pill"><i /> Live sync</span>{canManage && page === "board" && <button className="button button-primary" onClick={() => openTask()}>＋ Create task</button>}</div></header>
       {error && <div className="notice error page-notice">{error}</div>}{notice && <div className="notice success page-notice">{notice}</div>}
-      {page === "approvals" && user.role === "admin" ? <section className="approval-wrap"><div className="section-head"><div><span className="eyebrow orange">ACCESS CONTROL</span><h2>Pending registrations</h2><p>Approve student, faculty, and HOD accounts after checking their details.</p></div><span className="count-badge">{pending.length} pending</span></div>
-        {pending.length === 0 ? <div className="empty-state"><div className="empty-icon">✓</div><h3>All caught up</h3><p>There are no accounts waiting for approval.</p></div> : <div className="approval-list">{pending.map((item) => <article className="approval-card" key={item._id}><span className="avatar">{item.name?.slice(0, 1).toUpperCase()}</span><div className="approval-info"><b>{item.name}</b><span>{item.email}</span></div><span className="dept-tag">{item.department}</span><span className="role-tag">{item.role === "hod" ? "HOD" : item.role}</span><div className="approval-actions"><button className="button button-quiet" onClick={() => approve(item._id, "rejected")}>Reject</button><button className="button button-primary" onClick={() => approve(item._id, "approved")}>Approve</button></div></article>)}</div>}</section> : <section className="board-section"><div className="board-heading"><div><span className="eyebrow orange">TEAM WORKFLOW</span><h2>Tasks in progress</h2><p>{user.role === "student" ? "Tasks assigned to you in " : user.role === "admin" ? "All department tasks for " : "Tasks assigned to you or created by you in "}<b>{department}</b></p></div><div className="board-summary"><span><b>{visibleTasks.length}</b><small>tasks</small></span><span><b>{visibleTasks.filter((t) => t.status === "Done").length}</b><small>completed</small></span></div></div>
+      {page === "approvals" && user.role === "admin" ? <section className="approval-wrap"><div className="section-head"><div><span className="eyebrow orange">ACCESS CONTROL</span><h2>Account requests</h2><p>Review incoming requests and keep a record of every approval decision.</p></div><span className="count-badge">{pending.length} pending</span></div>
+        <div className="approval-tabs"><button className={approvalTab === "pending" ? "selected" : ""} onClick={() => setApprovalTab("pending")}>Pending ({pending.length})</button><button className={approvalTab === "history" ? "selected" : ""} onClick={() => setApprovalTab("history")}>Decision history ({approvalHistory.length})</button></div>
+        {approvalTab === "pending" ? (pending.length === 0 ? <div className="empty-state"><div className="empty-icon">✓</div><h3>All caught up</h3><p>There are no accounts waiting for approval.</p></div> : <div className="approval-list">{pending.map((item) => <article className="approval-card" key={item._id}><span className="avatar">{item.name?.slice(0, 1).toUpperCase()}</span><div className="approval-info"><b>{item.name}</b><span>{item.email}</span></div><span className="dept-tag">{item.department}</span><span className="role-tag">{item.role === "hod" ? "HOD" : item.role}</span><div className="approval-actions"><button className="button button-quiet" onClick={() => approve(item._id, "rejected")}>Reject</button><button className="button button-primary" onClick={() => approve(item._id, "approved")}>Approve</button></div></article>)}</div>) : approvalHistory.length === 0 ? <div className="empty-state"><div className="empty-icon">◷</div><h3>No decisions recorded yet</h3><p>Approved and rejected requests will appear here.</p></div> : <div className="approval-list">{approvalHistory.map((entry) => <article className="approval-card approval-history-card" key={entry._id}><span className={`decision-mark ${entry.decision}`}>{entry.decision === "approved" ? "✓" : "×"}</span><div className="approval-info"><b>{entry.name} <span className={`decision-label ${entry.decision}`}>{entry.decision}</span></b><span>{entry.email}</span>{entry.reason && <span>Reason: {entry.reason}</span>}</div><span className="dept-tag">{entry.department}</span><span className="role-tag">{entry.role === "hod" ? "HOD" : entry.role}</span><div className="approval-reviewed">Reviewed by {entry.reviewerName}<small>{new Date(entry.createdAt).toLocaleString()}</small></div></article>)}</div>}</section> : page === "assistant" ? <section className="assistant-wrap"><div className="assistant-intro"><span className="eyebrow orange">GROUNDED IN YOUR WORKSPACE</span><h2>Your JSS helper</h2><p>Ask about tasks and deadlines, or get a grievance draft. It only uses information available in JSS Workplace.</p></div><div className="assistant-chat">{assistantMessages.map((message, index) => <div className={`assistant-message ${message.from}`} key={`${message.from}-${index}`}><b>{message.from === "you" ? "You" : "JSS Assistant"}</b><p>{message.text}</p>{message.source && <small>Source: {message.source}</small>}</div>)}{assistantBusy && <div className="assistant-message assistant"><b>JSS Assistant</b><p>Checking your workspace…</p></div>}</div><div className="assistant-suggestions">{["Summarize my tasks", "What is due next?", "Show overdue tasks", "Draft a grievance"].map((suggestion) => <button key={suggestion} className="button button-quiet" disabled={assistantBusy} onClick={() => askAssistant(suggestion)}>{suggestion}</button>)}</div><form className="assistant-input" onSubmit={(event) => { event.preventDefault(); askAssistant(); }}><input value={assistantQuestion} onChange={(event) => setAssistantQuestion(event.target.value)} maxLength={1000} placeholder="Ask about your JSS tasks…" aria-label="Ask JSS Assistant"/><button className="button button-primary" disabled={assistantBusy || !assistantQuestion.trim()}>{assistantBusy ? "Thinking…" : "Ask"}</button></form><p className="assistant-limits">Official notices, exam schedules, and classroom or lab availability are not connected yet. Verify important academic information with your department.</p></section> : <section className="board-section"><div className="board-heading"><div><span className="eyebrow orange">TEAM WORKFLOW</span><h2>Tasks in progress</h2><p>{user.role === "student" ? "Tasks assigned to you in " : user.role === "admin" ? "All department tasks for " : "Tasks assigned to you or created by you in "}<b>{department}</b></p></div><div className="board-summary"><span><b>{visibleTasks.length}</b><small>tasks</small></span><span><b>{visibleTasks.filter((t) => t.status === "Done").length}</b><small>completed</small></span></div></div>
         <div className="kanban">{COLUMNS.map((column, idx) => { const set = visibleTasks.filter((task) => task.status === column); return <section className={`kanban-column col-${idx}`} key={column}><div className="column-head"><div><span className="column-dot" /><h3>{column}</h3></div><span className="column-count">{set.length}</span></div><div className="column-body">{set.map((task) => <TaskCard key={task._id} task={task} canManage={user.role === "admin" || idOf(task.createdBy) === idOf(user)} onMove={moveTask} onEdit={openTask} onDelete={deleteTask} busy={busyTask === task._id} />)}{set.length === 0 && <div className="column-empty">No tasks here yet</div>}</div>{canManage && <button className="add-task" onClick={() => openTask()}>＋ Add a task</button>}</section>; })}</div>
       </section>}
     </main>
